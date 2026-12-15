@@ -1,0 +1,11 @@
+{
+  "name": "agy-boost",
+  "displayName": "AGY BOOST",
+  "description": "Ten small, tested agent skills and local zero-token scripts to get more coding work done per unit of AI quota.",
+  "version": "0.2.0",
+  "suggestedPrompts": [
+    "Audit this repository for files that bloat context",
+    "Save a concise HANDOFF.md so I can continue in a fresh chat",
+    "Check my logged quota status and daily budget before a big task"
+  ]
+}
