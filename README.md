@@ -34,7 +34,7 @@ Works with Google Antigravity (as standalone skills or an installable plugin via
 Requires Python 3.8+ (standard library only) and git.
 
 ```bash
-git clone https://github.com/<you>/agy-boost.git
+git clone https://github.com/sayandeep0212/agy-boost.git
 cd agy-boost
 python install.py --doctor                          # read-only check of detected folders
 python install.py --list                            # list all skills and presets
