@@ -91,6 +91,9 @@ Run it yourself in a terminal for zero IDE quota. If the agent runs it, the tool
 ## Develop and test
 
 ```bash
+python agy.py repo scan                  # local-first repository profile (--json supported)
+python agy.py task analyze "Fix auth"    # rank relevant files, tests & rough context estimate
+python agy.py impact analyze             # check working-tree changes for risk & missing tests
 python validate.py --lint                # layout, frontmatter, plugin.json, references, overlap lint
 python -m unittest discover -s tests -v  # script tests (a local mock stands in for the Gemini API)
 ```

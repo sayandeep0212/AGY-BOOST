@@ -103,7 +103,7 @@ class ContextAudit(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("[git-ignored]  ignored.log", r.stdout)
         self.assertIn("[unignored]  tracked.csv", r.stdout)
-        suggested = r.stdout.split("SUGGESTED IGNORE PATTERNS")[1]
+        suggested = r.stdout.split("SUGGESTED AI-CONTEXT IGNORE PATTERNS")[1]
         self.assertIn("tracked.csv", suggested)
         self.assertNotIn("ignored.log", suggested)
 
@@ -356,6 +356,50 @@ class Installer(unittest.TestCase):
         lst = run(i, ["--list"])
         self.assertEqual(lst.returncode, 0)
         self.assertIn("strict-quota", lst.stdout)
+
+        # Path-overlap protection
+        overlap = run(i, ["--target", "custom", "--dest", os.path.join(ROOT, "skills", "quota-saver")])
+        self.assertEqual(overlap.returncode, 2)
+        self.assertIn("overlaps", overlap.stderr)
+
+        # Force overwrite with staged replacement
+        r_force = run(i, ["--target", "custom", "--dest", dest, "--skills", "quota-saver", "--force"])
+        self.assertEqual(r_force.returncode, 0, r_force.stderr)
+        self.assertIn("installed quota-saver", r_force.stdout)
+
+
+class AgyCoreCLI(unittest.TestCase):
+    def test_repo_task_context_and_impact(self):
+        d = make_repo()
+        os.makedirs(os.path.join(d, "src", "auth"), exist_ok=True)
+        os.makedirs(os.path.join(d, "tests"), exist_ok=True)
+        put(os.path.join(d, "package.json"), json.dumps({"dependencies": {"react": "^18.0.0"}, "devDependencies": {"vitest": "^1.0.0"}}))
+        put(os.path.join(d, "src", "auth", "login.ts"), "export function login() { return true; }\n")
+        put(os.path.join(d, "tests", "login.test.ts"), "test('login', () => {});\n")
+
+        agy = os.path.join(ROOT, "agy.py")
+        r_scan = run(agy, ["repo", "scan", d, "--json"])
+        self.assertEqual(r_scan.returncode, 0, r_scan.stderr)
+        scan = json.loads(r_scan.stdout)
+        self.assertEqual(scan["schema_version"], "1.0")
+        self.assertIn("TypeScript", scan["languages"])
+        self.assertIn("react", scan["frameworks"])
+        self.assertIn("vitest", scan["test_runners"])
+
+        r_task = run(agy, ["task", "analyze", "Fix login auth", d, "--json"])
+        self.assertEqual(r_task.returncode, 0, r_task.stderr)
+        task = json.loads(r_task.stdout)
+        self.assertTrue(any(f["path"] == "src/auth/login.ts" for f in task["relevant_files"]))
+        self.assertTrue(any(f["path"] == "tests/login.test.ts" for f in task["related_tests"]))
+
+        r_ctx = run(agy, ["context", "plan", "Fix login", d, "--json"])
+        self.assertEqual(r_ctx.returncode, 0, r_ctx.stderr)
+
+        r_imp = run(agy, ["impact", "analyze", d, "--json"])
+        self.assertEqual(r_imp.returncode, 0, r_imp.stderr)
+        imp = json.loads(r_imp.stdout)
+        self.assertTrue(imp["is_git_repo"])
+        self.assertTrue(any("auth" in p for p in imp["sensitive_hits"]))
 
 
 class Validator(unittest.TestCase):
