@@ -220,12 +220,27 @@ class SecretGuard(unittest.TestCase):
         # not a git repo -> exit 2
         self.assertEqual(run(S("secret-guard", "scan_secrets.py"), ["--staged"], cwd=d).returncode, 2)
 
+    def test_json_url_config_and_bracket_secrets(self):
+        d = tempfile.mkdtemp()
+        put(os.path.join(d, "secrets.json"),
+            '{\n  "password": "mySuperSecretValue",\n'
+            '  "db": "postgres://admin:dbPass1234@localhost:5432/app",\n'
+            '  "api_key": "configSecretKey123",\n'
+            '  "token": "[bracketedSecret99]"\n}\n')
+        r = run(S("secret-guard", "scan_secrets.py"), ["--paths", d])
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("url-password", r.stdout)
+        self.assertIn("hardcoded-credential-assignment", r.stdout)
+        for leaked in ("mySuperSecretValue", "dbPass1234", "configSecretKey123", "bracketedSecret99"):
+            self.assertNotIn(leaked, r.stdout)
+
     def test_secret_rules_in_sync_with_gemini_offload(self):
         sg = load_module("scan_secrets", S("secret-guard", "scan_secrets.py"))
         go = load_module("gemini_offload", S("gemini-offload", "gemini_offload.py"))
-        sg_names = {name for name, _ in sg.RULES}
+        sg_names = {name for name, _ in sg.RULES} - {"url-password"}
         go_names = {name for name, _ in go.REDACT}
         self.assertEqual(sg_names, go_names)
+        self.assertTrue(hasattr(go, "URL_PW"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -305,6 +320,20 @@ class GeminiOffload(unittest.TestCase):
         self.assertIn("[dry run]", r.stdout)
         self.assertNotIn(FAKE_AWS, r.stdout)
 
+    def test_redacts_json_url_and_excludes_prod_env(self):
+        d = make_repo()
+        put(os.path.join(d, "prod.env"), "SECRET=neverSendThis123\n")
+        put(os.path.join(d, "cfg.json"),
+            '{"password": "jsonSecretValue99", "db": "postgres://u:urlPass999@host/db"}\n')
+        git(d, "add", ".")
+        r = run(self.g, ["commit", "--dry-run"], cwd=d, env={"GEMINI_API_BASE": "http://127.0.0.1:1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("prod.env", r.stderr)
+        self.assertNotIn("neverSendThis123", r.stdout)
+        self.assertNotIn("jsonSecretValue99", r.stdout)
+        self.assertNotIn("urlPass999", r.stdout)
+        self.assertIn("url-password: 1", r.stderr)
+
     def test_ask_and_errors(self):
         r = run(self.g, ["ask", "how", "undo", "commit"], env=self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -367,6 +396,13 @@ class Installer(unittest.TestCase):
         self.assertEqual(r_force.returncode, 0, r_force.stderr)
         self.assertIn("installed quota-saver", r_force.stdout)
 
+        # --with-core copies agy.py and core/
+        cdest = tempfile.mkdtemp()
+        r_core = run(i, ["--target", "custom", "--dest", cdest, "--skills", "quota-saver", "--with-core"])
+        self.assertEqual(r_core.returncode, 0, r_core.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(cdest, "agy.py")))
+        self.assertTrue(os.path.isfile(os.path.join(cdest, "core", "agy_boost", "engine.py")))
+
 
 class AgyCoreCLI(unittest.TestCase):
     def test_repo_task_context_and_impact(self):
@@ -400,6 +436,22 @@ class AgyCoreCLI(unittest.TestCase):
         imp = json.loads(r_imp.stdout)
         self.assertTrue(imp["is_git_repo"])
         self.assertTrue(any("auth" in p for p in imp["sensitive_hits"]))
+
+    def test_modified_file_not_truncated_and_author_not_flagged(self):
+        d = make_repo()
+        os.makedirs(os.path.join(d, "auth"), exist_ok=True)
+        put(os.path.join(d, "auth", "login.py"), "def login(): pass\n")
+        git(d, "add", ".")
+        git(d, "commit", "-qm", "add auth")
+        # Modify tracked file so git status --porcelain has leading space: " M auth/login.py"
+        put(os.path.join(d, "auth", "login.py"), "def login(): return True\n")
+        agy = os.path.join(ROOT, "agy.py")
+        imp = json.loads(run(agy, ["impact", "analyze", d, "--json"]).stdout)
+        self.assertIn("auth/login.py", imp["changed_files"])
+        self.assertNotIn("uth/login.py", imp["changed_files"])
+
+        task = json.loads(run(agy, ["task", "analyze", "Show the author name", d, "--json"]).stdout)
+        self.assertFalse(any("sensitive area" in r.lower() for r in task["risks"]))
 
 
 class Validator(unittest.TestCase):

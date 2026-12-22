@@ -143,6 +143,7 @@ def main(argv=None):
     p.add_argument("--skills", nargs="+", help="skill names (default: all)")
     p.add_argument("--preset", choices=sorted(PRESETS), help="install a curated skill subset")
     p.add_argument("--force", action="store_true", help="overwrite existing skill folders (with backup/rollback)")
+    p.add_argument("--with-core", action="store_true", help="also copy agy.py and core/ into destination")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--list", action="store_true", help="list skills and presets, then exit")
     p.add_argument("--doctor", action="store_true", help="check environment and detected folders (read-only)")
@@ -210,6 +211,26 @@ def main(argv=None):
             continue
         safe_replace_dir(os.path.join(SRC, s), out)
         print("  installed %s" % s)
+
+    if a.with_core:
+        core_src = os.path.join(ROOT, "core")
+        agy_src = os.path.join(ROOT, "agy.py")
+        core_out = os.path.join(dest, "core")
+        agy_out = os.path.join(dest, "agy.py")
+        if a.dry_run:
+            print("  would install agy.py and core/")
+        else:
+            if not os.path.exists(core_out) or a.force:
+                safe_replace_dir(core_src, core_out)
+                print("  installed core/")
+            else:
+                print("  skip  core/ (exists; use --force to overwrite)")
+            if not os.path.exists(agy_out) or a.force:
+                os.makedirs(dest, exist_ok=True)
+                shutil.copy2(agy_src, agy_out)
+                print("  installed agy.py")
+            else:
+                print("  skip  agy.py (exists; use --force to overwrite)")
     return 0
 
 

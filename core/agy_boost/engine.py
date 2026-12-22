@@ -36,7 +36,35 @@ ENTRY_NAMES = {
     "main.go", "main.rs", "lib.rs",
 }
 
-SENSITIVE_KEYWORDS = ("auth", "login", "token", "secret", "password", "security", "permission", "migration", "schema")
+SENSITIVE_KEYWORDS = {"auth", "authentication", "authorization", "login", "token", "secret", "password", "security", "permission", "migration", "schema"}
+
+
+def _has_sensitive_term(text):
+    return bool(SENSITIVE_KEYWORDS & set(re.findall(r"[a-z0-9]+", text.lower())))
+
+
+def _git_changed_files(cwd):
+    """Return list of changed/untracked paths using porcelain -z, or None if not a git repo."""
+    try:
+        r = subprocess.run(["git", "status", "--porcelain", "-z", "-uall"],
+                           cwd=cwd, capture_output=True, timeout=15)
+        if r.returncode != 0:
+            return None
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return None
+    entries = r.stdout.decode("utf-8", errors="replace").split("\0")
+    changed = []
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        if len(entry) >= 4:
+            status = entry[:2]
+            path = entry[3:].replace("\\", "/")
+            changed.append(path)
+            if status[0] in ("R", "C") or status[1] in ("R", "C"):
+                i += 1  # skip the old path in rename/copy
+        i += 1
+    return changed
 STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how", "in",
     "into", "is", "it", "of", "on", "or", "that", "the", "this", "to", "with",
@@ -192,8 +220,8 @@ def analyze_task(description, root=".", limit=10):
     profile = scan_repo(root)
     files, _ = _walk_files(profile["root"])
     terms = _task_tokens(description)
-    status_raw = _git(["status", "-s", "-u"], profile["root"]) or ""
-    dirty = {line[3:].strip().replace("\\", "/") for line in status_raw.splitlines() if len(line) > 3}
+    changed_list = _git_changed_files(profile["root"])
+    dirty = set(changed_list or [])
 
     relevant = []
     related_tests = []
@@ -232,7 +260,7 @@ def analyze_task(description, root=".", limit=10):
     approx_bytes = sum(x["size_bytes"] for x in top_relevant)
 
     risks = []
-    if any(k in description.lower() for k in SENSITIVE_KEYWORDS):
+    if _has_sensitive_term(description):
         risks.append("Task touches sensitive area (auth/security/schema); review carefully and run secret-guard.")
     if profile["git"]["dirty_files"] > 0:
         risks.append("%d uncommitted file(s) already in working tree." % profile["git"]["dirty_files"])
@@ -262,8 +290,8 @@ def analyze_impact(root="."):
     root = os.path.realpath(os.path.abspath(root))
     if not os.path.isdir(root):
         raise ValueError("not a directory: %s" % root)
-    status_raw = _git(["status", "-s", "-u"], root)
-    if status_raw is None:
+    changed = _git_changed_files(root)
+    if changed is None:
         return {
             "schema_version": SCHEMA_VERSION,
             "is_git_repo": False,
@@ -274,14 +302,9 @@ def analyze_impact(root="."):
             "recommendation": "Initialize git or pass specific files.",
         }
 
-    changed = []
-    for line in status_raw.splitlines():
-        if len(line) > 3:
-            changed.append(line[3:].strip().replace("\\", "/"))
-
     tests_changed = [p for p in changed if _is_test_path(p)]
     non_test_changed = [p for p in changed if not _is_test_path(p)]
-    sensitive_hits = [p for p in changed if any(k in p.lower() for k in SENSITIVE_KEYWORDS)]
+    sensitive_hits = [p for p in changed if _has_sensitive_term(p)]
     dep_hits = [p for p in changed if os.path.basename(p) in {"package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod"} | LOCKFILES]
 
     concerns = []

@@ -25,17 +25,18 @@ RULES = [
     ("stripe-live-key", re.compile(r"\b[rs]k_live_[0-9a-zA-Z]{16,}\b")),
     ("private-key", re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+    ("url-password", re.compile(r"""\b[a-z][a-z0-9+.\-]*://[^/\s:@'"]+:([^/\s@'"]+)@""", re.I)),
 ]
 ASSIGN = re.compile(
     r"""(?ix)\b[\w.\-]*(?:api[_-]?key|secret|token|passwd|password|private[_-]?key)[\w.\-]*
-        \s*[:=]\s*['"]?([^\s'"#,;]{8,})""")
+        ["']?\s*[:=]\s*['"]?([^\s'"#,;]{8,})""")
 PLACEHOLDER = re.compile(
-    r"(?i)^(?:\$|\{\{|<|%|os\.|process\.|env[.\[(]|getenv|config|settings|your[_-]|example|changeme|"
-    r"xxx|\*{3}|none$|null$|true$|false$|undefined)")
+    r"(?i)^(?:\$|\{\{|<|%|os\.|process\.|env[.\[(]|getenv|"
+    r"(?:your[_-].*|example.*|changeme|xxx+|none|null|true|false|undefined|config|settings)$)")
 
 
 def looks_placeholder(value):
-    return bool(PLACEHOLDER.match(value)) or "(" in value or "[" in value[:4]
+    return bool(PLACEHOLDER.match(value)) or value.startswith(("os.", "process.", "env."))
 
 
 def scan_text(text):

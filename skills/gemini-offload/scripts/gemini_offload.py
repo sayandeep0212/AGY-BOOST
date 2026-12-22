@@ -22,7 +22,7 @@ import urllib.request
 
 DEFAULT_MODEL = "gemini-flash-latest"
 DEFAULT_BASE = "https://generativelanguage.googleapis.com"
-SENSITIVE_GLOBS = (".env*", "*.pem", "*.key")
+SENSITIVE_GLOBS = (".env*", "*.env", "*.pem", "*.key")
 NOISY_GLOBS = (
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Cargo.lock",
     "uv.lock", "*.min.js", "*.map",
@@ -41,9 +41,10 @@ REDACT = [
     ("stripe-live-key", re.compile(r"\b[rs]k_live_[0-9a-zA-Z]{16,}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
 ]
+URL_PW = re.compile(r"""(\b[a-z][a-z0-9+.\-]*://[^/\s:@'"]*:)([^/\s@'"]+)(?=@)""", re.I)
 ASSIGN = re.compile(
     r"""(?ix)(\b[\w.\-]*(?:api[_-]?key|secret|token|passwd|password|private[_-]?key)[\w.\-]*
-        \s*[:=]\s*['"]?)([^\s'"#,;]{8,})""")
+        ["']?\s*[:=]\s*['"]?)([^\s'"#,;]{8,})""")
 
 
 def redact(text):
@@ -52,6 +53,9 @@ def redact(text):
         text, n = rx.subn("[REDACTED]", text)
         if n:
             counts[name] = counts.get(name, 0) + n
+    text, n = URL_PW.subn(lambda m: m.group(1) + "[REDACTED]", text)
+    if n:
+        counts["url-password"] = counts.get("url-password", 0) + n
     text, n = ASSIGN.subn(lambda m: m.group(1) + "[REDACTED]", text)
     if n:
         counts["hardcoded-credential-assignment"] = counts.get("hardcoded-credential-assignment", 0) + n
