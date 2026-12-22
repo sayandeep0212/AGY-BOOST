@@ -6,8 +6,8 @@ Examples:
   python install.py --doctor
   python install.py                                 # all skills -> ./.agents/skills
   python install.py --preset strict-quota           # install a curated subset
-  python install.py --target global                 # -> ~/.gemini/antigravity/skills
   python install.py --target plugin                 # -> ~/.gemini/config/plugins/agy-boost
+  python install.py --target global                 # -> ~/.gemini/antigravity/skills
   python install.py --skills quota-saver gemini-offload --dry-run
   python install.py --target custom --dest /some/path
 Targets: workspace (.agents/skills), workspace-legacy (.agent/skills),
@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "skills")
@@ -48,6 +49,45 @@ PRESETS = {
 
 def available():
     return sorted(n for n in os.listdir(SRC) if os.path.isfile(os.path.join(SRC, n, "SKILL.md")))
+
+
+def _is_overlapping(path_a, path_b):
+    """Return True if path_a and path_b are equal or one is inside the other."""
+    a = os.path.realpath(os.path.abspath(path_a))
+    b = os.path.realpath(os.path.abspath(path_b))
+    try:
+        return os.path.commonpath([a, b]) in (a, b)
+    except ValueError:
+        return False
+
+
+def safe_replace_dir(src_dir, dest_dir):
+    """Stage src_dir to a sibling temp dir, back up dest_dir if present, and swap with rollback."""
+    parent = os.path.dirname(os.path.abspath(dest_dir))
+    os.makedirs(parent, exist_ok=True)
+    stage_dir = tempfile.mkdtemp(prefix=".agy-stage-", dir=parent)
+    backup_dir = None
+    try:
+        staged_target = os.path.join(stage_dir, "payload")
+        shutil.copytree(src_dir, staged_target,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if os.path.exists(dest_dir):
+            backup_dir = tempfile.mkdtemp(prefix=".agy-bak-", dir=parent)
+            os.rmdir(backup_dir)
+            os.replace(dest_dir, backup_dir)
+        os.replace(staged_target, dest_dir)
+        if backup_dir and os.path.exists(backup_dir):
+            shutil.rmtree(backup_dir, ignore_errors=True)
+    except Exception:
+        if backup_dir and os.path.exists(backup_dir) and not os.path.exists(dest_dir):
+            try:
+                os.replace(backup_dir, dest_dir)
+            except OSError:
+                pass
+        raise
+    finally:
+        if os.path.exists(stage_dir):
+            shutil.rmtree(stage_dir, ignore_errors=True)
 
 
 def run_doctor():
@@ -102,7 +142,7 @@ def main(argv=None):
     p.add_argument("--dest", help="folder for --target custom")
     p.add_argument("--skills", nargs="+", help="skill names (default: all)")
     p.add_argument("--preset", choices=sorted(PRESETS), help="install a curated skill subset")
-    p.add_argument("--force", action="store_true", help="overwrite existing skill folders")
+    p.add_argument("--force", action="store_true", help="overwrite existing skill folders (with backup/rollback)")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--list", action="store_true", help="list skills and presets, then exit")
     p.add_argument("--doctor", action="store_true", help="check environment and detected folders (read-only)")
@@ -138,6 +178,10 @@ def main(argv=None):
     else:
         dest = TARGETS[a.target]()
 
+    if _is_overlapping(dest, SRC):
+        print("error: destination %s overlaps with source skills directory %s" % (dest, SRC), file=sys.stderr)
+        return 2
+
     is_plugin = a.target in PLUGIN_TARGETS
     skills_dest = os.path.join(dest, "skills") if is_plugin else dest
 
@@ -164,10 +208,7 @@ def main(argv=None):
         if a.dry_run:
             print("  would install %s" % s)
             continue
-        if os.path.exists(out):
-            shutil.rmtree(out)
-        shutil.copytree(os.path.join(SRC, s), out,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        safe_replace_dir(os.path.join(SRC, s), out)
         print("  installed %s" % s)
     return 0
 
