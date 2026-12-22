@@ -5,7 +5,7 @@ description: Reviews a diff for bugs, security issues and risky changes without 
 
 # PR Reviewer
 
-Review only the diff. Get it with `git diff --stat` first, then `git diff` (or `git diff --staged`, or `git diff main...HEAD`) excluding lockfiles and generated files. Open surrounding code only when a hunk cannot be judged without it.
+Review only the diff. If `agy.py` is available, run `python agy.py impact analyze` first to spot sensitive paths and missing tests. Get the diff with `git diff --stat` first, then `git diff` (or `git diff --staged`, or `git diff main...HEAD`) excluding lockfiles and generated files. Open surrounding code only when a hunk cannot be judged without it.
 
 Report findings ordered by severity, max 10 items, each as: `file:line - problem - suggested fix`.
 Check, in order: correctness and edge cases, security (input handling, secrets, auth), data loss or migration risk, error handling, missing tests, then style (only if it hurts readability).

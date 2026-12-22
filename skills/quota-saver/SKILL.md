@@ -8,7 +8,7 @@ description: Enforces lean token and request hygiene during implementation (chea
 Goal: finish the task with the fewest tokens and requests. Follow these rules for the whole task.
 
 ## 1. Pre-flight & discover cheaply
-- Run `python scripts/fast_context.py` once (path is relative to this skill folder) instead of many search turns. It prints git status, diff stat and a shallow file tree in one call.
+- If `agy.py` is available in the repo, run `python agy.py task analyze "<task>"` (or `python agy.py repo scan`) once; otherwise run `python scripts/fast_context.py` once (path is relative to this skill folder) instead of many search turns.
 - Use targeted symbol or grep lookups before opening files. Read only the exact line ranges needed. Never re-read a file already in context.
 - Skip `node_modules`, build output, lockfiles, minified bundles and generated files.
 

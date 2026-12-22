@@ -120,10 +120,11 @@ def main(argv=None):
         if r[2] in ("lockfile", "minified", "binary", "data/log")
         and (ignored is None or r[1] not in ignored)
     })
-    print("\n=== SUGGESTED IGNORE PATTERNS ===")
-    base = ["node_modules/", "dist/", "build/", ".next/", "coverage/", "*.min.js", "*.map", "*.lock"]
+    print("\n=== SUGGESTED AI-CONTEXT IGNORE PATTERNS ===")
+    base = ["node_modules/", "dist/", "build/", ".next/", "coverage/", "*.min.js", "*.map"]
     for pat in base + suggest[:10]:
         print(pat)
+    print("\nNote: exclude lockfiles from AI context, not necessarily from git.")
     return 0
 
 
